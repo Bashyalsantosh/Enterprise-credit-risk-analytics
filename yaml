@@ -1,0 +1,29 @@
+
+application:
+  name: "Enterprise Credit Risk Analytics"
+  version: "0.1.0"
+  environment: "development"
+  debug: false
+
+database:
+  driver: "postgresql"
+  host: "localhost"
+  port: 5432
+  name: "credit_risk_db"
+  pool_size: 5
+  max_overflow: 10
+
+data:
+  random_seed: 42
+  customer_count: 1000
+  loan_count: 5000
+  date_format: "%Y-%m-%d"
+
+risk:
+  default_threshold: 0.50
+  high_risk_threshold: 0.70
+  npl_days_past_due: 90
+
+logging:
+  level: "INFO"
+  format: "json"

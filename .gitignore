@@ -1,0 +1,14 @@
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Database files
+*.db
+*.sqlite3
+
+# Generated datasets
+*.parquet
+*.csv
+*.xlsx
