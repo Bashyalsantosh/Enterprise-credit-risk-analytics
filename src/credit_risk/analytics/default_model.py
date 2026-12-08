@@ -5,6 +5,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
@@ -13,6 +14,9 @@ from sklearn.metrics import (
     classification_report,
     confusion_matrix,
     roc_auc_score,
+    precision_score,
+    recall_score,
+    f1_score,
 )
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
@@ -22,7 +26,7 @@ from sklearn.preprocessing import OneHotEncoder
 def train_default_model(
     customers: pd.DataFrame,
     loans: pd.DataFrame,
-    model_path: str = "reports/models/default_model.joblib",
+    model_path: str = "reports/models/default_model_v2.joblib",
 ) -> dict:
     """Train and evaluate a leakage-aware default prediction model."""
 
@@ -30,6 +34,7 @@ def train_default_model(
         "customer_id", "age", "monthly_income",
         "employment_type", "city",
     }
+
     required_loans = {
         "loan_id", "customer_id", "loan_type",
         "loan_amount", "interest_rate",
@@ -163,16 +168,16 @@ def train_default_model(
 
     model.fit(X_train, y_train)
 
-    predictions = model.predict(X_test)
+    # Probability scores
     probabilities = model.predict_proba(X_test)[:, 1]
 
+    # Default threshold
+    predictions = (probabilities >= 0.50).astype(int)
+
+    # Evaluation
     accuracy = accuracy_score(y_test, predictions)
     auc = roc_auc_score(y_test, probabilities)
     matrix = confusion_matrix(y_test, predictions)
-
-    output = Path(model_path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(model, output)
 
     print("\nDEFAULT PREDICTION RESULTS")
     print(f"Training records: {len(X_train):,}")
@@ -192,6 +197,44 @@ def train_default_model(
 
     print("\nCONFUSION MATRIX")
     print(matrix)
+
+    # Threshold analysis
+    print("\nTHRESHOLD ANALYSIS")
+
+    for threshold in [0.30, 0.40, 0.50, 0.60]:
+        threshold_predictions = (
+            probabilities >= threshold
+        ).astype(int)
+
+        precision = precision_score(
+            y_test,
+            threshold_predictions,
+            zero_division=0,
+        )
+
+        recall = recall_score(
+            y_test,
+            threshold_predictions,
+            zero_division=0,
+        )
+
+        f1 = f1_score(
+            y_test,
+            threshold_predictions,
+            zero_division=0,
+        )
+
+        print(
+            f"Threshold={threshold:.2f} | "
+            f"Precision={precision:.4f} | "
+            f"Recall={recall:.4f} | "
+            f"F1={f1:.4f}"
+        )
+
+    # Save model separately from v1
+    output = Path(model_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump(model, output)
 
     print(f"\nMODEL SAVED: {output}")
 
