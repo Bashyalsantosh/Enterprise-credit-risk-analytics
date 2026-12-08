@@ -1,232 +1,171 @@
 
-from __future__ import annotations
-
 from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
 
-def prepare_eda_data(
-    customers: pd.DataFrame,
-    loans: pd.DataFrame,
-) -> pd.DataFrame:
-    """Combine customer and loan data for credit risk analysis."""
+def validate_loan_data(loans: pd.DataFrame) -> None:
+    """Validate loan data before exploratory analysis."""
 
-    customer_columns = {"customer_id", "monthly_income", "city"}
     loan_columns = {
         "loan_id",
         "customer_id",
         "loan_type",
         "loan_amount",
+        "interest_rate",
+        "tenure_months",
         "outstanding_balance",
         "days_past_due",
         "default_status",
     }
 
-    missing_customers = customer_columns - set(customers.columns)
-    missing_loans = loan_columns - set(loans.columns)
+    missing_columns = loan_columns - set(loans.columns)
 
-    if missing_customers:
+    if missing_columns:
         raise ValueError(
-            f"Missing customer columns: {sorted(missing_customers)}"
+            f"Missing loan columns: {sorted(missing_columns)}"
         )
 
-    if missing_loans:
-        raise ValueError(
-            f"Missing loan columns: {sorted(missing_loans)}"
-        )
+    if loans.empty:
+        raise ValueError("Loan dataset cannot be empty")
 
-    if customers.empty or loans.empty:
-        raise ValueError("Customer and loan datasets cannot be empty")
+    if loans["loan_id"].isna().any():
+        raise ValueError("Loan IDs cannot be missing")
 
-    if customers["customer_id"].isna().any():
-        raise ValueError("Customer IDs cannot contain missing values")
-
-    if not customers["customer_id"].is_unique:
-        raise ValueError("Customer IDs must be unique")
+    if not loans["loan_id"].is_unique:
+        raise ValueError("Loan IDs must be unique")
 
     if loans["customer_id"].isna().any():
-        raise ValueError("Loan customer IDs cannot contain missing values")
+        raise ValueError("Customer IDs cannot be missing")
 
-    if loans["loan_id"].isna().any() or not loans["loan_id"].is_unique:
-        raise ValueError("Loan IDs must be present and unique")
+    numeric_columns = [
+        "loan_amount",
+        "interest_rate",
+        "tenure_months",
+        "outstanding_balance",
+        "days_past_due",
+        "default_status",
+    ]
 
-    if loans[list(loan_columns - {"loan_id", "customer_id", "loan_type"})].isna().any().any():
-        raise ValueError("Required numeric loan fields contain missing values")
+    if loans[numeric_columns].isna().any().any():
+        raise ValueError(
+            "Required numeric loan fields contain missing values"
+        )
 
     if not loans["default_status"].isin([0, 1]).all():
-        raise ValueError("Default status must be 0 or 1")
-
-    if not loans["days_past_due"].ge(0).all():
-        raise ValueError("Days past due cannot be negative")
-
-    if not loans["loan_amount"].gt(0).all():
-        raise ValueError("Loan amounts must be positive")
-
-    if not loans["outstanding_balance"].ge(0).all():
-        raise ValueError("Outstanding balances cannot be negative")
-
-    if not customers["monthly_income"].gt(0).all():
-        raise ValueError("Monthly income must be positive")
-
-    data = loans.merge(
-        customers[["customer_id", "monthly_income", "city"]],
-        on="customer_id",
-        how="left",
-        validate="many_to_one",
-        indicator=True,
-    )
-
-    if data["_merge"].ne("both").any():
-        raise ValueError("Some loans reference unknown customers")
-
-    data = data.drop(columns="_merge")
-
-    data["dpd_bucket"] = pd.cut(
-        data["days_past_due"],
-        bins=[-1, 0, 30, 60, 89, float("inf")],
-        labels=["Current", "1-30", "31-60", "61-89", "90+"],
-    )
-
-    data["risk_category"] = "Low"
-    data.loc[
-        data["days_past_due"].between(1, 89),
-        "risk_category",
-    ] = "Medium"
-    data.loc[
-        (data["days_past_due"] >= 90)
-        | (data["default_status"] == 1),
-        "risk_category",
-    ] = "High"
-
-    return data
-
-
-def create_eda_summary(data: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    """Create summary tables for credit risk reporting."""
-
-    loan_type_summary = (
-        data.groupby("loan_type", observed=True)
-        .agg(
-            loan_count=("loan_id", "size"),
-            total_exposure=("loan_amount", "sum"),
-            outstanding_balance=("outstanding_balance", "sum"),
-            default_count=("default_status", "sum"),
-            average_interest_rate=("interest_rate", "mean"),
+        raise ValueError(
+            "Default status must contain only 0 or 1"
         )
-        .reset_index()
-    )
 
-    loan_type_summary["default_rate_pct"] = (
-        loan_type_summary["default_count"]
-        / loan_type_summary["loan_count"]
-        * 100
-    )
-
-    dpd_summary = (
-        data.groupby("dpd_bucket", observed=False)
-        .agg(
-            loan_count=("loan_id", "size"),
-            outstanding_balance=("outstanding_balance", "sum"),
-        )
-        .reset_index()
-    )
-
-    risk_summary = (
-        data.groupby("risk_category", observed=True)
-        .agg(
-            loan_count=("loan_id", "size"),
-            outstanding_balance=("outstanding_balance", "sum"),
-        )
-        .reset_index()
-    )
-
-    return {
-        "loan_type": loan_type_summary,
-        "dpd": dpd_summary,
-        "risk": risk_summary,
-    }
+    if (loans["loan_amount"] <= 0).any():
+        raise ValueError("Loan amount must be positive")
 
 
-def generate_eda_charts(
-    data: pd.DataFrame,
+def generate_eda(
+    loans: pd.DataFrame,
     output_dir: str = "reports/figures",
-) -> list[Path]:
-    """Generate and save credit portfolio EDA charts."""
+) -> None:
+    """Generate exploratory data analysis charts."""
+
+    validate_loan_data(loans)
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
 
-    chart_paths = []
-
     # 1. Loan type distribution
-    counts = data["loan_type"].value_counts()
+    loan_counts = loans["loan_type"].value_counts()
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    counts.plot(kind="bar", ax=ax)
-    ax.set_title("Loan Distribution by Type")
-    ax.set_xlabel("Loan Type")
-    ax.set_ylabel("Number of Loans")
-    ax.tick_params(axis="x", rotation=0)
-    fig.tight_layout()
+    plt.figure(figsize=(9, 5))
+    loan_counts.plot(kind="bar")
+    plt.title("Loan Type Distribution")
+    plt.xlabel("Loan Type")
+    plt.ylabel("Number of Loans")
+    plt.xticks(rotation=30)
+    plt.tight_layout()
 
-    path = output_path / "loan_type_distribution.png"
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-    chart_paths.append(path)
-
-    # 2. Default vs non-default
-    default_counts = (
-        data["default_status"]
-        .map({0: "Non-default", 1: "Default"})
-        .value_counts()
+    plt.savefig(
+        output_path / "loan_type_distribution.png",
+        dpi=150,
+        bbox_inches="tight",
     )
+    plt.close()
 
-    fig, ax = plt.subplots(figsize=(7, 5))
-    default_counts.plot(kind="bar", ax=ax)
-    ax.set_title("Default Status Distribution")
-    ax.set_xlabel("Loan Status")
-    ax.set_ylabel("Number of Loans")
-    ax.tick_params(axis="x", rotation=0)
-    fig.tight_layout()
+    # 2. Default distribution
+    default_counts = loans["default_status"].value_counts()
 
-    path = output_path / "default_distribution.png"
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-    chart_paths.append(path)
+    plt.figure(figsize=(7, 5))
+    default_counts.plot(kind="bar")
+    plt.title("Default Distribution")
+    plt.xlabel("Default Status (0 = No, 1 = Yes)")
+    plt.ylabel("Number of Loans")
+    plt.tight_layout()
+
+    plt.savefig(
+        output_path / "default_distribution.png",
+        dpi=150,
+        bbox_inches="tight",
+    )
+    plt.close()
 
     # 3. Days past due distribution
-    dpd_counts = data["dpd_bucket"].value_counts().sort_index()
+    plt.figure(figsize=(9, 5))
+    loans["days_past_due"].hist(bins=30)
+    plt.title("Days Past Due Distribution")
+    plt.xlabel("Days Past Due")
+    plt.ylabel("Frequency")
+    plt.tight_layout()
 
-    fig, ax = plt.subplots(figsize=(8, 5))
-    dpd_counts.plot(kind="bar", ax=ax)
-    ax.set_title("Loan Distribution by Days Past Due")
-    ax.set_xlabel("DPD Bucket")
-    ax.set_ylabel("Number of Loans")
-    ax.tick_params(axis="x", rotation=0)
-    fig.tight_layout()
-
-    path = output_path / "dpd_distribution.png"
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-    chart_paths.append(path)
-
-    # 4. Customer income vs loan amount
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.scatter(
-        data["monthly_income"],
-        data["loan_amount"],
-        alpha=0.4,
+    plt.savefig(
+        output_path / "dpd_distribution.png",
+        dpi=150,
+        bbox_inches="tight",
     )
-    ax.set_title("Monthly Income vs Loan Amount")
-    ax.set_xlabel("Monthly Income (NPR)")
-    ax.set_ylabel("Loan Amount (NPR)")
-    fig.tight_layout()
+    plt.close()
 
-    path = output_path / "income_vs_loan_amount.png"
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-    chart_paths.append(path)
+    # 4. Income vs loan amount is not available in loans alone.
+    # Generate outstanding balance vs loan amount instead.
+    plt.figure(figsize=(9, 5))
+    plt.scatter(
+        loans["loan_amount"],
+        loans["outstanding_balance"],
+        alpha=0.5,
+    )
+    plt.title("Loan Amount vs Outstanding Balance")
+    plt.xlabel("Loan Amount")
+    plt.ylabel("Outstanding Balance")
+    plt.tight_layout()
 
-    return chart_paths
+    plt.savefig(
+        output_path / "loan_amount_vs_outstanding.png",
+        dpi=150,
+        bbox_inches="tight",
+    )
+    plt.close()
+
+    print("EDA CHARTS GENERATED")
+
+    for chart in [
+        "loan_type_distribution.png",
+        "default_distribution.png",
+        "dpd_distribution.png",
+        "loan_amount_vs_outstanding.png",
+    ]:
+        print(f"{output_path / chart}")
+
+
+def run_eda(
+    input_path: str = "data/sample/loans.csv",
+) -> None:
+    """Load loan data and generate EDA charts."""
+
+    loans = pd.read_csv(input_path)
+    generate_eda(loans)
+
+
+if __name__ == "__main__":
+    run_eda()

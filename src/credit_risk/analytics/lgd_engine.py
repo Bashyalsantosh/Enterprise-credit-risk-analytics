@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-
 # Illustrative recovery assumptions.
 # Replace with observed recovery data when available.
 RECOVERY_ASSUMPTIONS = {

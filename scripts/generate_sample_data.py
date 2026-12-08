@@ -4,7 +4,6 @@ from pathlib import Path
 from credit_risk.data.customer_generator import generate_customers
 from credit_risk.data.loan_generator import generate_loans
 
-
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = PROJECT_ROOT / "data" / "sample"
 

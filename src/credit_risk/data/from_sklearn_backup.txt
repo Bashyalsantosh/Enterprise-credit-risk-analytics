@@ -1,7 +1,7 @@
 from sklearn.metrics import (
+    f1_score,
     precision_score,
     recall_score,
-    f1_score,
 )
 
 print("\nTHRESHOLD ANALYSIS")

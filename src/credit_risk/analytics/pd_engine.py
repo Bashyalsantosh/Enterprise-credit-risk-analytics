@@ -6,7 +6,6 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
-
 FEATURES = [
     "age",
     "monthly_income",

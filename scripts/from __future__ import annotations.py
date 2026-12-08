@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pandas as pd
-
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import brier_score_loss
 
