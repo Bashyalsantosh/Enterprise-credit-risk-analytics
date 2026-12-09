@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api/main.py ./main.py
 COPY src/credit_risk ./credit_risk
+COPY reports/models/default_model_v2.joblib ./reports/models/default_model_v2.joblib
 
 RUN useradd --uid 10001 --no-create-home appuser
 

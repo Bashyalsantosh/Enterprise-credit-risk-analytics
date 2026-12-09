@@ -4,3 +4,5 @@ redis>=5,<7
 SQLAlchemy>=2,<3
 psycopg[binary]>=3.2,<4
 pandas>=2.2,<4
+joblib==1.6.0
+scikit-learn==1.9.1

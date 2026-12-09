@@ -4,12 +4,16 @@ from fastapi import FastAPI, HTTPException
 from redis import Redis
 from sqlalchemy import text
 
+from credit_risk.api.routes import router
 from credit_risk.database.connection import engine
 
 app = FastAPI(
     title="Enterprise Credit Risk Analytics API",
-    version="1.0.0",
+    version="2.0.0",
+    description="Credit Risk and Loan Portfolio Management API",
 )
+
+app.include_router(router)
 
 redis_client = Redis(
     host=os.getenv("REDIS_HOST", "redis"),
@@ -23,6 +27,7 @@ redis_client = Redis(
 def root():
     return {
         "project": "Enterprise Credit Risk Analytics",
+        "version": "2.0.0",
         "status": "running",
     }
 
