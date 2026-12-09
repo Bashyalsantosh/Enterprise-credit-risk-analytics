@@ -1,0 +1,37 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.0 git /repo --redact --verbose
+
+  test:
+    needs: secrets-scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ansible
+        run: pipx install ansible-core
+      - name: Lint
+        run: |
+          shellcheck scripts/*.sh
+          pipx run ansible-lint playbooks/site.yml
+      - name: Start lab
+        run: ./scripts/lab-up.sh
+      - name: Test
+        run: ./scripts/test.sh
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f lab/compose.yaml logs

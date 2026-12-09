@@ -1,161 +1,157 @@
-
-from __future__ import annotations
-
-import numpy as np
 import pandas as pd
+import pytest
+
+from credit_risk.data.loan_generator import generate_loans
 
 
-def generate_loans(
-    customers: pd.DataFrame,
-    count: int = 5000,
-    seed: int = 42,
-) -> pd.DataFrame:
-    """Generate synthetic loans with simulated origination-time risk."""
+@pytest.fixture
+def customers():
+    return pd.DataFrame({
+        "customer_id": ["C001", "C002", "C003", "C004"],
+        "age": [25, 35, 45, 55],
+        "monthly_income": [30000, 50000, 80000, 120000],
+        "employment_type": [
+            "Salaried",
+            "Self-employed",
+            "Business",
+            "Salaried",
+        ],
+    })
 
-    required = {
+
+def test_generates_expected_loan_count(customers):
+    loans = generate_loans(customers, count=100)
+
+    assert len(loans) == 100
+
+
+def test_generates_unique_loan_ids(customers):
+    loans = generate_loans(customers, count=100)
+
+    assert loans["loan_id"].is_unique
+
+
+def test_uses_only_existing_customer_ids(customers):
+    loans = generate_loans(customers, count=100)
+
+    assert loans["customer_id"].isin(
+        customers["customer_id"]
+    ).all()
+
+
+def test_generates_expected_columns(customers):
+    loans = generate_loans(customers, count=10)
+
+    expected = {
+        "loan_id",
+        "customer_id",
+        "loan_amount",
+        "interest_rate",
+        "tenure_months",
+        "loan_type",
+        "origination_date",
+        "outstanding_balance",
+        "days_past_due",
+        "default_status",
+    }
+
+    assert set(loans.columns) == expected
+
+
+def test_same_seed_generates_same_data(customers):
+    first = generate_loans(customers, count=100, seed=42)
+    second = generate_loans(customers, count=100, seed=42)
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_loan_amount_is_within_valid_range(customers):
+    loans = generate_loans(customers, count=500)
+
+    assert loans["loan_amount"].between(
+        50000, 5000000
+    ).all()
+
+
+def test_interest_rate_is_within_valid_range(customers):
+    loans = generate_loans(customers, count=500)
+
+    assert loans["interest_rate"].between(7, 20).all()
+
+
+def test_default_status_contains_only_binary_values(customers):
+    loans = generate_loans(customers, count=500)
+
+    assert loans["default_status"].isin([0, 1]).all()
+
+
+def test_dpd_matches_simulated_default_outcome(customers):
+    loans = generate_loans(customers, count=500)
+
+    defaulted = loans["default_status"] == 1
+    non_defaulted = loans["default_status"] == 0
+
+    assert loans.loc[
+        defaulted, "days_past_due"
+    ].isin([90, 120, 150]).all()
+
+    assert loans.loc[
+        non_defaulted, "days_past_due"
+    ].isin([0, 15, 30, 60]).all()
+
+
+def test_outstanding_balance_does_not_exceed_loan_amount(customers):
+    loans = generate_loans(customers, count=500)
+
+    assert (
+        loans["outstanding_balance"] <= loans["loan_amount"]
+    ).all()
+
+    assert (loans["outstanding_balance"] > 0).all()
+
+
+def test_rejects_missing_required_column(customers):
+    customers = customers.drop(columns=["monthly_income"])
+
+    with pytest.raises(ValueError, match="Missing customer columns"):
+        generate_loans(customers, count=10)
+
+
+def test_rejects_empty_customers():
+    customers = pd.DataFrame(columns=[
         "customer_id",
         "age",
         "monthly_income",
         "employment_type",
-    }
+    ])
 
-    missing = required - set(customers.columns)
+    with pytest.raises(ValueError, match="cannot be empty"):
+        generate_loans(customers)
 
-    if missing:
-        raise ValueError(
-            f"Missing customer columns: {sorted(missing)}"
-        )
 
-    if customers.empty:
-        raise ValueError("Customers dataframe cannot be empty")
+@pytest.mark.parametrize("count", [0, -1])
+def test_rejects_non_positive_loan_count(customers, count):
+    with pytest.raises(ValueError, match="greater than zero"):
+        generate_loans(customers, count=count)
 
-    if count <= 0:
-        raise ValueError("Loan count must be greater than zero")
 
-    if customers["customer_id"].isna().any():
-        raise ValueError("Customer IDs cannot contain missing values")
+def test_rejects_missing_customer_ids(customers):
+    customers.loc[0, "customer_id"] = None
 
-    if not customers["customer_id"].is_unique:
-        raise ValueError("Customer IDs must be unique")
+    with pytest.raises(ValueError, match="cannot contain missing"):
+        generate_loans(customers, count=10)
 
-    if not customers["monthly_income"].gt(0).all():
-        raise ValueError("Monthly income must be positive")
 
-    rng = np.random.default_rng(seed)
+def test_rejects_duplicate_customer_ids(customers):
+    customers.loc[1, "customer_id"] = "C001"
 
-    selected = customers.iloc[
-        rng.integers(0, len(customers), size=count)
-    ].reset_index(drop=True)
+    with pytest.raises(ValueError, match="must be unique"):
+        generate_loans(customers, count=10)
 
-    loan_types = rng.choice(
-        ["Personal", "Home", "Auto", "Business"],
-        size=count,
-        p=[0.40, 0.25, 0.15, 0.20],
-    )
 
-    monthly_income = selected["monthly_income"].to_numpy(
-        dtype=float
-    )
+@pytest.mark.parametrize("income", [0, -1000, float("nan")])
+def test_rejects_invalid_monthly_income(customers, income):
+    customers.loc[0, "monthly_income"] = income
 
-    employment = selected["employment_type"].to_numpy()
-
-    loan_amount = np.empty(count)
-
-    # Loan amount depends partly on income and loan purpose.
-    multipliers = {
-        "Personal": (2, 12),
-        "Home": (12, 60),
-        "Auto": (6, 30),
-        "Business": (5, 36),
-    }
-
-    for loan_type, (low, high) in multipliers.items():
-        mask = loan_types == loan_type
-        loan_amount[mask] = (
-            monthly_income[mask]
-            * rng.uniform(low, high, size=mask.sum())
-        )
-
-    loan_amount = np.clip(
-        loan_amount,
-        50000,
-        5000000,
-    ).round(2)
-
-    interest_rate = np.clip(
-        rng.normal(12, 2.5, size=count),
-        7,
-        20,
-    ).round(2)
-
-    tenure_months = rng.choice(
-        [12, 24, 36, 48, 60, 120, 180, 240],
-        size=count,
-    )
-
-    loan_to_income = loan_amount / (monthly_income * 12)
-
-    employment_risk = np.select(
-        [
-            employment == "Salaried",
-            employment == "Self-employed",
-            employment == "Business",
-        ],
-        [0.0, 0.30, 0.20],
-        default=0.0,
-    )
-
-    # Simulation assumptions, not calibrated bank probabilities.
-    log_odds = (
-        -2.4
-        + 1.1 * (loan_to_income - 0.5)
-        + 0.09 * (interest_rate - 12)
-        + 0.35 * (tenure_months >= 120)
-        + employment_risk
-        + 0.45 * (monthly_income < 40000)
-    )
-
-    probability = 1 / (1 + np.exp(-log_odds))
-
-    default_status = rng.binomial(
-        1,
-        probability,
-        size=count,
-    )
-
-    # Simulated post-origination outcomes.
-    days_past_due = np.where(
-        default_status == 1,
-        rng.choice([90, 120, 150], size=count),
-        rng.choice([0, 0, 0, 15, 30, 60], size=count),
-    )
-
-    outstanding_balance = (
-        loan_amount
-        * rng.uniform(0.10, 1.0, size=count)
-    ).round(2)
-
-    origination_dates = (
-        pd.Timestamp("2023-01-01")
-        + pd.to_timedelta(
-            rng.integers(0, 1095, size=count),
-            unit="D",
-        )
-    )
-
-    return pd.DataFrame(
-        {
-            "loan_id": [
-                f"LOAN{i:07d}" for i in range(1, count + 1)
-            ],
-            "customer_id": selected["customer_id"].to_numpy(),
-            "loan_amount": loan_amount,
-            "interest_rate": interest_rate,
-            "tenure_months": tenure_months,
-            "loan_type": loan_types,
-            "origination_date": origination_dates,
-            "outstanding_balance": outstanding_balance,
-            "days_past_due": days_past_due,
-            "default_status": default_status,
-        }
-    )
+    with pytest.raises(ValueError, match="income must be positive"):
+        generate_loans(customers, count=10)

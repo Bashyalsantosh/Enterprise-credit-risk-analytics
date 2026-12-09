@@ -1,4 +1,3 @@
-
 # Environment secrets
 .env
 .env.*
@@ -8,7 +7,7 @@
 *.db
 *.sqlite3
 
-# Generated datasets
+# Generated datasets and reports
 *.parquet
 *.csv
 *.xlsx
@@ -18,22 +17,25 @@
 venv/
 env/
 
-# Python cache
+# Python cache and test artifacts
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-
-# Environment variables
-.env
-.env.*
-!.env.example
-
-# Coverage
 .coverage
 htmlcov/
 
-# Python virtual environments
-.venv/
-venv/
+# IDE settings
+.vscode/
+
+# SSH secrets
+.ssh/
+
+# Ansible artifacts
+ansible.log
+*.retry
+env-report.txt
+
+# Nested standalone repository
+/Enterprise-credit-risk-analytics/
