@@ -39,3 +39,4 @@ env-report.txt
 
 # Nested standalone repository
 /Enterprise-credit-risk-analytics/
+*.egg-info/
