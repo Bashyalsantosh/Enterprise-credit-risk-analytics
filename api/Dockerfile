@@ -2,6 +2,9 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
+COPY alembic.ini ./alembic.ini
+COPY migrations ./migrations
+
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONPATH=/app
